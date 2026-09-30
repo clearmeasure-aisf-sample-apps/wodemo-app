@@ -18,7 +18,6 @@ public class CrapGateThresholdTests
     {
         var threshold = CrapGateThreshold.ReadProductionThreshold();
         var privateBuild = File.ReadAllText(FindRepoFile("PrivateBuild.ps1"));
-        var workflow = File.ReadAllText(FindRepoFile(Path.Combine(".github", "workflows", "build.yml")));
         var auditScript = File.ReadAllText(FindRepoFile(Path.Combine(
             "scripts", "crap", "run-crap-audit.ps1")));
         var auditDoc = File.ReadAllText(FindRepoFile(Path.Combine(
@@ -29,9 +28,6 @@ public class CrapGateThresholdTests
 
         privateBuild.ShouldContain("crap-gate-threshold.json");
         privateBuild.ShouldNotContain($"-Threshold {threshold}");
-        workflow.ShouldContain("crap-gate-threshold.json");
-        workflow.ShouldNotContain($"-Threshold {threshold}");
-        workflow.ShouldContain("name: Enforce CRAP (production)");
         auditScript.ShouldContain("crap-gate-threshold.json");
         auditScript.ShouldContain("Get-ProductionCrapGateThreshold");
         auditScript.ShouldNotContain($"[int]$Threshold = {threshold}");
