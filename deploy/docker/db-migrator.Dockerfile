@@ -13,6 +13,6 @@ ENV MIGRATION_DB_READY_TIMEOUT_SECONDS=300 \
 WORKDIR /app
 COPY publish/ /app/
 COPY scripts/ /app/scripts/
-COPY migrate.sh /usr/local/bin/migrate.sh
+COPY --chmod=0755 migrate.sh /usr/local/bin/migrate.sh
 USER $APP_UID
 ENTRYPOINT ["/usr/local/bin/migrate.sh"]
