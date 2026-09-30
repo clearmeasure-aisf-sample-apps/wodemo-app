@@ -1,0 +1,121 @@
+# Release: on every push to main, run CI, then build, push and sign three images to GHCR and publish a GitHub release.
+# The release tag (v<version>) is what the wodemo-gitops repository follows; Octopus Deploy (or the gitops promote
+# workflow) takes it from there. No deployment happens here.
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      short: ${{ steps.v.outputs.short }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          # Version = 1.0.<first-parent commit height of main>: stable across re-runs, independent of the run number.
+          height="$(git rev-list --first-parent --count HEAD)"
+          echo "version=1.0.${height}" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+  images:
+    name: image ${{ matrix.image }}
+    needs: [ci, version]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ui-server
+            project: src/UI/Server
+          - image: worker
+            project: src/Worker
+          - image: db-migrator
+            project: src/Database
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/wodemo/${{ matrix.image }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('src/**/*.csproj', 'NuGet.Config') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - name: Publish
+        run: dotnet publish ${{ matrix.project }} -c Release -o stage/publish -p:Version=${VERSION} -p:InformationalVersion=${VERSION}+${GITHUB_SHA::7}
+      - name: Stage the image context
+        run: |
+          if [ "${{ matrix.image }}" = "db-migrator" ]; then
+            cp -r src/Database/scripts stage/scripts
+            cp deploy/docker/migrate.sh stage/migrate.sh
+          fi
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: stage
+          file: deploy/docker/${{ matrix.image }}.Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ env.VERSION }}
+            ${{ env.IMAGE }}:sha-${{ needs.version.outputs.short }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            REVISION=${{ github.sha }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+      - uses: sigstore/cosign-installer@v3
+      - name: Sign the image by digest (keyless, GitHub OIDC identity)
+        run: cosign sign --yes "${IMAGE}@${{ steps.build.outputs.digest }}"
+
+  release:
+    needs: [version, images]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the release (idempotent)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            echo "release v${VERSION} already exists"
+          else
+            gh release create "v${VERSION}" --target "${GITHUB_SHA}" --title "v${VERSION}" \
+              --notes "Images ghcr.io/${GITHUB_REPOSITORY_OWNER}/wodemo/{ui-server,worker,db-migrator}:${VERSION}, signed with cosign (keyless). Commit ${GITHUB_SHA}."
+          fi

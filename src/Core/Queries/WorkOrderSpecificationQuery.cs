@@ -1,0 +1,31 @@
+﻿using ClearMeasure.Bootcamp.Core.Model;
+using MediatR;
+
+namespace ClearMeasure.Bootcamp.Core.Queries;
+
+public record WorkOrderSpecificationQuery : IRequest<WorkOrder[]>, IRemotableRequest
+{
+    public void MatchStatus(WorkOrderStatus? status)
+    {
+        StatusKey = status?.Key;
+    }
+
+    public void MatchAssignee(Employee? assignee)
+    {
+        Assignee = assignee;
+    }
+
+    public void MatchCreator(Employee? creator)
+    {
+        Creator = creator;
+    }
+
+    public string? StatusKey { get; set; }
+
+    // ReSharper disable once MemberCanBePrivate.Global -- required for System.Text.Json round-trip serialization (remoting protocol)
+    public Employee? Assignee { get; set; }
+
+    // ReSharper disable once MemberCanBePrivate.Global -- required for System.Text.Json round-trip serialization (remoting protocol)
+    public Employee? Creator { get; set; }
+    public WorkOrderStatus? Status => StatusKey != null ? WorkOrderStatus.FromKey(StatusKey) : null;
+}

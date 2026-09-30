@@ -1,0 +1,447 @@
+using Bunit;
+using System.Globalization;
+using ClearMeasure.Bootcamp.Core;
+using ClearMeasure.Bootcamp.Core.Model;
+using ClearMeasure.Bootcamp.Core.Services;
+using ClearMeasure.Bootcamp.UI.Shared;
+using ClearMeasure.Bootcamp.UI.Shared.Authentication;
+using ClearMeasure.Bootcamp.UI.Shared.Components;
+using ClearMeasure.Bootcamp.UI.Shared.Services;
+using ClearMeasure.Bootcamp.UnitTests.UI.Shared.Pages;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Palermo.BlazorMvc;
+using Shouldly;
+using ClearMeasure.Bootcamp.UnitTests.UI.Client.Authentication;
+
+namespace ClearMeasure.Bootcamp.UnitTests.UI.Shared;
+
+[TestFixture]
+public class MainLayoutTests
+{
+    [Test]
+    public async Task ShouldRenderNavRailToggleWithExpandedStateByDefault()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+
+        var toggle = layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']");
+        toggle.GetAttribute("aria-expanded").ShouldBe("true");
+        toggle.GetAttribute("aria-controls").ShouldBe("app-navigation-rail");
+        toggle.GetAttribute("title")!.ShouldContain("Hide");
+        toggle.GetAttribute("aria-label")!.ShouldContain("Hide");
+        layout.Find("#app-navigation-rail").ClassList.ShouldContain("modern-sidebar");
+        layout.Find(".modern-app").ClassList.ShouldNotContain("rail-collapsed");
+    }
+
+    [Test]
+    public async Task ShouldToggleNavRailCollapseAndUpdateAriaOnWideLayout()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+        await component.WaitForAssertionAsync(() =>
+        {
+            layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']").ShouldNotBeNull();
+        });
+
+        await component.InvokeAsync(() => layout.Instance.OnViewportChanged(false));
+
+        var toggle = layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']");
+        await toggle.ClickAsync(new());
+
+        toggle.GetAttribute("aria-expanded").ShouldBe("false");
+        toggle.GetAttribute("title")!.ShouldContain("Show");
+        layout.Find(".modern-app").ClassList.ShouldContain("rail-collapsed");
+        layout.Find("#app-navigation-rail").ClassList.ShouldContain("rail-hidden");
+
+        await toggle.ClickAsync(new());
+
+        toggle.GetAttribute("aria-expanded").ShouldBe("true");
+        toggle.GetAttribute("title")!.ShouldContain("Hide");
+        layout.Find(".modern-app").ClassList.ShouldNotContain("rail-collapsed");
+        layout.Find("#app-navigation-rail").ClassList.ShouldNotContain("rail-hidden");
+    }
+
+    [Test]
+    public async Task ShouldRenderCorrectIconForNavVisibility()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+        await component.WaitForAssertionAsync(() =>
+        {
+            layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']").ShouldNotBeNull();
+        });
+
+        await component.InvokeAsync(() => layout.Instance.OnViewportChanged(false));
+
+        var toggle = layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']");
+        toggle.InnerHtml.ShouldContain("bi-chevron-double-left");
+
+        await toggle.ClickAsync(new());
+
+        toggle.InnerHtml.ShouldContain("bi-list");
+    }
+
+    [Test]
+    public async Task ShouldUseOverlayOpenClassOnNarrowViewportWhenNavVisible()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+        await component.WaitForAssertionAsync(() =>
+        {
+            layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']").ShouldNotBeNull();
+        });
+
+        await component.InvokeAsync(() => layout.Instance.OnViewportChanged(true));
+
+        var rail = layout.Find("#app-navigation-rail");
+        rail.ClassList.ShouldNotContain("open");
+
+        var toggle = layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']");
+        await toggle.ClickAsync(new());
+
+        rail.ClassList.ShouldContain("open");
+        toggle.GetAttribute("aria-expanded").ShouldBe("true");
+    }
+
+    [Test]
+    public void ShouldUseDocumentedNavRailBreakpointMediaQuery()
+    {
+        MainLayout.NavRailBreakpointMediaQuery.ShouldBe("(max-width: 768px)");
+    }
+
+    [Test]
+    public async Task MainLayout_AfterFirstRender_ShouldCallThemeInitialize_WhenImplemented()
+    {
+        await using var ctx = CreateContext();
+        var themeModule = ctx.JSInterop.SetupModule(ThemePreferenceService.ThemeJsModulePath);
+        themeModule.Setup<string>("getTheme").SetResult("light");
+        themeModule.SetupVoid("syncDomFromTheme", _ => true).SetVoidResult();
+
+        ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+
+        themeModule.VerifyInvoke("getTheme");
+    }
+
+    [Test]
+    public async Task ShouldRenderLoginLink_WithBlinkClass_WhenUserIsNotAuthenticated()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+
+        var loginAnchor = layout.Find($"a[data-testid='{nameof(LoginLink.Elements.LoginLink)}']");
+        loginAnchor.GetAttribute("data-testid").ShouldBe(nameof(LoginLink.Elements.LoginLink));
+        loginAnchor.ClassList.ShouldContain("login-link-blink");
+        loginAnchor.GetAttribute("id").ShouldBe("login-link-blink");
+        loginAnchor.TextContent.Trim().ShouldBe("Login");
+        loginAnchor.GetAttribute("href").ShouldBe("/login");
+    }
+
+    [Test]
+    public async Task ShouldExposeBlinkIdOnSameAnchorAsBlinkClassAndTestId_WhenUserIsNotAuthenticated()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+
+        var anchorsById = layout.FindAll("#login-link-blink");
+        anchorsById.Count.ShouldBe(1);
+
+        var loginAnchor = anchorsById[0];
+        loginAnchor.TagName.ShouldBe("A");
+        loginAnchor.ClassList.ShouldContain("login-link-blink");
+        loginAnchor.GetAttribute("data-testid").ShouldBe(nameof(LoginLink.Elements.LoginLink));
+        loginAnchor.GetAttribute("href").ShouldBe("/login");
+    }
+
+    [Test]
+    public async Task ShouldNotExposeBlinkId_WhenUserIsAuthenticated()
+    {
+        await using var ctx = CreateContext(authenticateAsUser: "hsimpson");
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+
+        layout.FindAll("#login-link-blink").Count.ShouldBe(0);
+        layout.Find($"[data-testid='{nameof(Logout.Elements.LogoutLink)}']").ShouldNotBeNull();
+    }
+
+    [Test]
+    public async Task ShouldPreserveLoginLinkHref_WhenBlinkClassApplied()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+
+        var loginAnchor = layout.Find($"a[data-testid='{nameof(LoginLink.Elements.LoginLink)}']");
+        loginAnchor.ClassList.ShouldContain("login-link-blink");
+        loginAnchor.GetAttribute("href").ShouldBe("/login");
+    }
+
+    [Test]
+    public async Task ShouldNotRenderLoginLink_WhenUserIsAuthenticated()
+    {
+        await using var ctx = CreateContext(authenticateAsUser: "hsimpson");
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+
+        layout.FindAll($"a[data-testid='{nameof(LoginLink.Elements.LoginLink)}']").Count.ShouldBe(0);
+        layout.Find($"[data-testid='{nameof(Logout.Elements.LogoutLink)}']").ShouldNotBeNull();
+    }
+
+    [Test]
+    public async Task ShouldNotExposeBlinkClass_WhenUserIsAuthenticated()
+    {
+        await using var ctx = CreateContext(authenticateAsUser: "hsimpson");
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+
+        layout.FindAll(".login-link-blink").Count.ShouldBe(0);
+        layout.Find($"[data-testid='{nameof(Logout.Elements.LogoutLink)}']").ShouldNotBeNull();
+    }
+
+    [Test]
+    public async Task ShouldRenderCopyrightFooter_WithCurrentYear_OrganizationAndLink_WhenNotAuthenticated()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+
+        var footer = layout.Find($"[data-testid='{nameof(MainLayout.Elements.CopyrightFooter)}']");
+        footer.TagName.ShouldBe("FOOTER");
+        layout.FindAll("#app-navigation-rail footer").Count.ShouldBe(0);
+
+        var yearText = DateTime.UtcNow.Year.ToString(CultureInfo.InvariantCulture);
+        footer.TextContent.ShouldContain(yearText);
+        footer.TextContent.ShouldContain("ClearMeasure Labs");
+
+        var link = layout.Find($"[data-testid='{nameof(MainLayout.Elements.CopyrightFooter)}'] .site-footer-link");
+        link.GetAttribute("href")!.TrimEnd('/').ShouldBe("https://clearmeasure.com");
+        link.TextContent.Trim().ShouldBe("ClearMeasure Labs");
+    }
+
+    [Test]
+    public async Task ShouldRenderCopyrightFooter_WhenAuthenticated()
+    {
+        await using var ctx = CreateContext(authenticateAsUser: "hsimpson");
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+
+        var footer = layout.Find($"[data-testid='{nameof(MainLayout.Elements.CopyrightFooter)}']");
+        var yearText = DateTime.UtcNow.Year.ToString(CultureInfo.InvariantCulture);
+        footer.TextContent.ShouldContain(yearText);
+        footer.TextContent.ShouldContain("ClearMeasure Labs");
+        layout.Find($"[data-testid='{nameof(MainLayout.Elements.CopyrightFooter)}'] .site-footer-link").GetAttribute("href")!.TrimEnd('/').ShouldBe("https://clearmeasure.com");
+    }
+
+    [Test]
+    public async Task ShouldRenderSoftwareVersion_WithinSiteFooter()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+
+        var versionSpan = layout.Find($"[data-testid='{nameof(MainLayout.Elements.SoftwareVersion)}']");
+        versionSpan.TextContent.Trim().ShouldNotBeEmpty();
+
+        var footer = layout.Find($"[data-testid='{nameof(MainLayout.Elements.CopyrightFooter)}']");
+        footer.QuerySelector($"[data-testid='{nameof(MainLayout.Elements.SoftwareVersion)}']").ShouldNotBeNull();
+    }
+
+    [Test]
+    public async Task ShouldRenderSoftwareVersion_WhenUserIsAuthenticated()
+    {
+        await using var ctx = CreateContext(authenticateAsUser: "hsimpson");
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+
+        var versionSpan = layout.Find($"[data-testid='{nameof(MainLayout.Elements.SoftwareVersion)}']");
+        versionSpan.ShouldNotBeNull();
+
+        var footer = layout.Find($"[data-testid='{nameof(MainLayout.Elements.CopyrightFooter)}']");
+        footer.QuerySelector($"[data-testid='{nameof(MainLayout.Elements.SoftwareVersion)}']").ShouldNotBeNull();
+    }
+
+    [Test]
+    public async Task ShouldRenderFooterNote_WithinSiteFooter()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+
+        var note = layout.Find($"[data-testid='{nameof(MainLayout.Elements.FooterNote)}']");
+        note.TextContent.Trim().ShouldBe("Submit a new work order any time — requests are typically reviewed within one business day.");
+
+        var footer = layout.Find($"[data-testid='{nameof(MainLayout.Elements.CopyrightFooter)}']");
+        footer.QuerySelector($"[data-testid='{nameof(MainLayout.Elements.FooterNote)}']").ShouldNotBeNull();
+    }
+
+    [Test]
+    public async Task ShouldRenderCompanyLink_WithAccessibleAttributes_WhenExternalLinkUsesNewTab()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+
+        var link = layout.Find($"[data-testid='{nameof(MainLayout.Elements.CopyrightFooter)}'] .site-footer-link");
+        link.GetAttribute("target").ShouldBe("_blank");
+        var rel = link.GetAttribute("rel");
+        rel.ShouldNotBeNull();
+        rel.ShouldContain("noopener");
+        rel.ShouldContain("noreferrer");
+        link.TextContent.Trim().ShouldNotContain("://");
+    }
+
+    [Test]
+    public async Task ShouldInvokeFocusOnNavRailToggleWhenClosingOverlayOnNarrowViewport()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+        await component.WaitForAssertionAsync(() =>
+        {
+            layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']").ShouldNotBeNull();
+        });
+
+        await component.InvokeAsync(() => layout.Instance.OnViewportChanged(true));
+
+        var toggle = layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']");
+        await toggle.ClickAsync(new());
+        await toggle.ClickAsync(new());
+
+        ctx.JSInterop.VerifyFocusAsyncInvoke();
+    }
+
+    [Test]
+    public async Task ShouldRenderBackdrop_WhenNarrowAndNavOpen()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+        await component.WaitForAssertionAsync(() =>
+        {
+            layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']").ShouldNotBeNull();
+        });
+
+        await component.InvokeAsync(() => layout.Instance.OnViewportChanged(true));
+
+        var toggle = layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']");
+        await toggle.ClickAsync(new());
+
+        layout.FindAll(".nav-backdrop").Count.ShouldBe(1);
+        layout.Find("#app-navigation-rail").ClassList.ShouldContain("open");
+    }
+
+    [Test]
+    public async Task ShouldNotRenderBackdrop_WhenNarrowAndNavClosed()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+        await component.WaitForAssertionAsync(() =>
+        {
+            layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']").ShouldNotBeNull();
+        });
+
+        await component.InvokeAsync(() => layout.Instance.OnViewportChanged(true));
+
+        // Nav auto-hides on first narrow signal — backdrop should not be present
+        layout.FindAll(".nav-backdrop").Count.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task ShouldNotRenderBackdrop_OnWideViewport()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+        await component.WaitForAssertionAsync(() =>
+        {
+            layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']").ShouldNotBeNull();
+        });
+
+        await component.InvokeAsync(() => layout.Instance.OnViewportChanged(false));
+
+        layout.FindAll(".nav-backdrop").Count.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task ShouldDismissNavWhenBackdropClicked()
+    {
+        await using var ctx = CreateContext();
+
+        var component = ctx.Render<CascadingAuthenticationState>(p => p.AddChildContent<MainLayout>());
+        var layout = component.FindComponent<MainLayout>();
+        await component.WaitForAssertionAsync(() =>
+        {
+            layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']").ShouldNotBeNull();
+        });
+
+        await component.InvokeAsync(() => layout.Instance.OnViewportChanged(true));
+
+        var toggle = layout.Find($"[data-testid='{nameof(MainLayout.Elements.NavRailToggle)}']");
+        await toggle.ClickAsync(new());
+
+        layout.FindAll(".nav-backdrop").Count.ShouldBe(1);
+
+        var backdrop = layout.Find(".nav-backdrop");
+        await backdrop.ClickAsync(new());
+
+        layout.Find("#app-navigation-rail").ClassList.ShouldNotContain("open");
+        layout.FindAll(".nav-backdrop").Count.ShouldBe(0);
+    }
+
+    private static BunitContext CreateContext(string? authenticateAsUser = null)
+    {
+        var ctx = new BunitContext();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        var bunitAuth = ctx.AddAuthorization();
+        if (authenticateAsUser != null)
+        {
+            bunitAuth.SetAuthorized(authenticateAsUser);
+        }
+
+        ctx.Services.AddSingleton<IUiBus>(new StubUiBus());
+        ctx.Services.AddSingleton<IBus>(new StubBus());
+        ctx.Services.AddSingleton<IUserSession>(new StubUserSession());
+        ctx.Services.AddSingleton(ctx.JSInterop.JSRuntime);
+        ctx.Services.AddSingleton<ThemePreferenceService>();
+        var customAuth = new CustomAuthenticationStateProvider(new StubUserSessionStore());
+        if (authenticateAsUser != null)
+        {
+            customAuth.Login(authenticateAsUser).GetAwaiter().GetResult();
+        }
+
+        ctx.Services.AddSingleton(customAuth);
+        return ctx;
+    }
+
+    private sealed class StubUserSession : IUserSession
+    {
+        public Task<Employee?> GetCurrentUserAsync() => Task.FromResult<Employee?>(null);
+    }
+}

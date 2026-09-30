@@ -1,0 +1,104 @@
+# Continuous integration for wodemo-app. GitHub Actions is the CI server (standard hosted runners are free for public repos).
+# Runs on every push to a non-main branch and on pull requests, and is reused by release.yml (workflow_call).
+name: ci
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  BUILD_CONFIGURATION: Release
+  DOTNET_ROLL_FORWARD: LatestMajor
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  build-sql:
+    name: Build and test (SQL Server container)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('src/**/*.csproj', 'NuGet.Config') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - name: Build, unit tests, integration tests
+        shell: pwsh
+        env:
+          BUILD_BUILDNUMBER: 1.0.${{ github.run_number }}
+        run: |
+          . ./build.ps1
+          Build
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-sql
+          path: build/test/**/*.trx
+          retention-days: 7
+          if-no-files-found: warn
+
+  build-sqlite:
+    name: Build and test (SQLite)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DATABASE_ENGINE: SQLite
+      ConnectionStrings__SqlConnectionString: Data Source=ChurchBulletin.db
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('src/**/*.csproj', 'NuGet.Config') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - name: Build, unit tests, integration tests
+        shell: pwsh
+        env:
+          BUILD_BUILDNUMBER: 1.0.${{ github.run_number }}
+        run: |
+          . ./build.ps1
+          Build -UseSqlite
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-sqlite
+          path: build/test/**/*.trx
+          retention-days: 7
+          if-no-files-found: warn
+
+  # One stable, always-run result for branch protection and the release workflow.
+  gate:
+    name: gate
+    if: always()
+    needs: [build-sql, build-sqlite]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every job must have succeeded
+        env:
+          SQL: ${{ needs.build-sql.result }}
+          SQLITE: ${{ needs.build-sqlite.result }}
+        run: |
+          echo "build-sql:    ${SQL}"
+          echo "build-sqlite: ${SQLITE}"
+          test "${SQL}" = "success" && test "${SQLITE}" = "success"
