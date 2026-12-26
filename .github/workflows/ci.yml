@@ -33,6 +33,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - name: Install dotnet-script
+        run: |
+          dotnet tool install -g dotnet-script --version 2.0.0 || true
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
       - uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
@@ -66,6 +70,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - name: Install dotnet-script
+        run: |
+          dotnet tool install -g dotnet-script --version 2.0.0 || true
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
       - uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
