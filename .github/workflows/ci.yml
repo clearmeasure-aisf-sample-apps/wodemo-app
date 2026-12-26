@@ -38,7 +38,7 @@ jobs:
           mkdir -p "$HOME/.dotnet/tools/.dotnet-script-2.0.0"
           curl -fsSL https://api.nuget.org/v3-flatcontainer/dotnet-script/2.0.0/dotnet-script.2.0.0.nupkg -o /tmp/dotnet-script.nupkg
           unzip -qo /tmp/dotnet-script.nupkg -d "$HOME/.dotnet/tools/.dotnet-script-2.0.0"
-          printf '#!/usr/bin/env bash\nexec dotnet "$HOME/.dotnet/tools/.dotnet-script-2.0.0/tools/net10.0/any/dotnet-script.dll" "$@"\n' > "$HOME/.dotnet/tools/dotnet-script"
+          printf '#!/usr/bin/env bash\nexec env DOTNET_ROLL_FORWARD=Minor dotnet "$HOME/.dotnet/tools/.dotnet-script-2.0.0/tools/net10.0/any/dotnet-script.dll" "$@"\n' > "$HOME/.dotnet/tools/dotnet-script"
           chmod +x "$HOME/.dotnet/tools/dotnet-script"
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
           "$HOME/.dotnet/tools/dotnet-script" --version
@@ -80,7 +80,7 @@ jobs:
           mkdir -p "$HOME/.dotnet/tools/.dotnet-script-2.0.0"
           curl -fsSL https://api.nuget.org/v3-flatcontainer/dotnet-script/2.0.0/dotnet-script.2.0.0.nupkg -o /tmp/dotnet-script.nupkg
           unzip -qo /tmp/dotnet-script.nupkg -d "$HOME/.dotnet/tools/.dotnet-script-2.0.0"
-          printf '#!/usr/bin/env bash\nexec dotnet "$HOME/.dotnet/tools/.dotnet-script-2.0.0/tools/net10.0/any/dotnet-script.dll" "$@"\n' > "$HOME/.dotnet/tools/dotnet-script"
+          printf '#!/usr/bin/env bash\nexec env DOTNET_ROLL_FORWARD=Minor dotnet "$HOME/.dotnet/tools/.dotnet-script-2.0.0/tools/net10.0/any/dotnet-script.dll" "$@"\n' > "$HOME/.dotnet/tools/dotnet-script"
           chmod +x "$HOME/.dotnet/tools/dotnet-script"
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
           "$HOME/.dotnet/tools/dotnet-script" --version
